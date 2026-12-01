@@ -1,0 +1,118 @@
+#!/usr/bin/env zsh
+set -euo pipefail
+
+cd "${0:A:h}"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  ./aoc new <day>                 Create src/dayXX/{DayXX.kt,test.txt,input.txt}
+  ./aoc [run] <day> [test|input]  Compile and run Day XX (both inputs by default)
+  ./aoc test <day>                Compile and run Day XX against test.txt only
+  ./aoc input <day>               Compile and run Day XX against input.txt only
+EOF
+  exit 1
+}
+
+find_java_home() {
+  if [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" ]]; then
+    echo "$JAVA_HOME"
+    return
+  fi
+  for candidate in /Library/Java/JavaVirtualMachines/*/Contents/Home(N) "$HOME"/Library/Java/JavaVirtualMachines/*/Contents/Home(N); do
+    if [[ -x "$candidate/bin/java" ]]; then
+      echo "$candidate"
+      return
+    fi
+  done
+  echo "Error: Could not find a JDK installation." >&2
+  exit 1
+}
+
+find_kotlinc_home() {
+  if command -v kotlinc >/dev/null 2>&1; then
+    local bin_path
+    bin_path="$(command -v kotlinc)"
+    echo "${bin_path:A:h:h}"
+    return
+  fi
+  for app in "/Applications/IntelliJ IDEA.app" "$HOME/Applications/IntelliJ IDEA.app"; do
+    if [[ -x "$app/Contents/plugins/Kotlin/kotlinc/bin/kotlinc" ]]; then
+      echo "$app/Contents/plugins/Kotlin/kotlinc"
+      return
+    fi
+  done
+  echo "Error: Could not find kotlinc (neither on PATH nor bundled in IntelliJ IDEA)." >&2
+  exit 1
+}
+
+[[ $# -ge 1 ]] || usage
+
+cmd="$1"
+mode="all"
+
+case "$cmd" in
+  new)
+    [[ $# -eq 2 ]] || usage
+    day_num=$((10#$2))
+    day_pad="$(printf "%02d" "$day_num")"
+    dir="src/day${day_pad}"
+    if [[ -e "$dir" ]]; then
+      echo "Error: $dir already exists." >&2
+      exit 1
+    fi
+    mkdir -p "$dir"
+    cat > "$dir/Day${day_pad}.kt" <<EOF
+package day${day_pad}
+
+import runDay
+
+fun part1(lines: List<String>): Any = TODO()
+
+fun part2(lines: List<String>): Any = TODO()
+
+fun main() = runDay(${day_num}, ::part1, ::part2)
+EOF
+    : > "$dir/test.txt"
+    : > "$dir/input.txt"
+    echo "Created $dir/{Day${day_pad}.kt,test.txt,input.txt}"
+    exit 0
+    ;;
+  run)
+    [[ $# -ge 2 ]] || usage
+    day_raw="$2"
+    mode="${3:-all}"
+    ;;
+  test|input)
+    [[ $# -eq 2 ]] || usage
+    mode="$cmd"
+    day_raw="$2"
+    ;;
+  <1-25>|0<1-9>)
+    day_raw="$1"
+    mode="${2:-all}"
+    ;;
+  *)
+    usage
+    ;;
+esac
+
+day_num=$((10#$day_raw))
+day_pad="$(printf "%02d" "$day_num")"
+day_dir="src/day${day_pad}"
+
+if [[ ! -d "$day_dir" ]]; then
+  echo "Error: $day_dir does not exist (try: ./aoc new $day_num)" >&2
+  exit 1
+fi
+
+export JAVA_HOME="$(find_java_home)"
+kotlinc_home="$(find_kotlinc_home)"
+out_dir="out/cli"
+mkdir -p "$out_dir"
+
+"$kotlinc_home/bin/kotlinc" src/*.kt "$day_dir"/*.kt -d "$out_dir"
+"$JAVA_HOME/bin/java" \
+  -Daoc.mode="$mode" \
+  -cp "$out_dir:$kotlinc_home/lib/kotlin-stdlib.jar" \
+  "day${day_pad}.Day${day_pad}Kt"
